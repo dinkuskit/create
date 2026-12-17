@@ -1,0 +1,63 @@
+name: Release
+
+# Version tags (vX.Y.Z or vX.Y.Z-beta.N) publish @dinkuskit/create to npm via
+# the shared OIDC Trusted Publishing workflow (zero static NPM_TOKEN secret).
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "On a version tag ref: retry-publish re-runs npm OIDC publish idempotently"
+        required: true
+        default: retry-publish
+        type: choice
+        options:
+          - retry-publish
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-tag:
+    name: Resolve version tag and release mode
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.action == 'retry-publish')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      release_mode: ${{ steps.resolve.outputs.release_mode }}
+    steps:
+      - name: Parse version tag
+        id: resolve
+        env:
+          TAG_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG_REF#refs/tags/v}"
+          case "$VERSION" in
+            *-beta.*) MODE="beta" ;;
+            *) MODE="stable" ;;
+          esac
+          {
+            echo "version=${VERSION}"
+            echo "release_mode=${MODE}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved ${TAG_REF} -> version=${VERSION}, release_mode=${MODE}"
+
+  publish-npm:
+    name: Publish @dinkuskit/create to npm from the version tag
+    needs: release-tag
+    uses: dinkuskit/.github/.github/workflows/npm-publish.yml@93b06d027d6041d119c7b07643074a3551a16cc5
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      version: ${{ needs.release-tag.outputs.version }}
+      release_mode: ${{ needs.release-tag.outputs.release_mode }}

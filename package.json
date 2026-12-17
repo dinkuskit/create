@@ -1,0 +1,44 @@
+{
+  "name": "@dinkuskit/create",
+  "version": "0.1.0",
+  "description": "Create a zero-patch, sandboxed EmDash + DinkusKit commerce store in 60 seconds (npm create @dinkuskit@latest)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dinkuskit/create.git"
+  },
+  "homepage": "https://dinkuskit.com",
+  "bugs": {
+    "url": "https://github.com/dinkuskit/create/issues"
+  },
+  "keywords": [
+    "dinkuskit",
+    "emdash",
+    "astro",
+    "ecommerce",
+    "commerce",
+    "cloudflare",
+    "create",
+    "cli",
+    "stripe",
+    "authorize-net"
+  ],
+  "bin": {
+    "create-dinkuskit": "./bin/create.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node --check bin/create.mjs src/cli.mjs src/template-pin.mjs",
+    "test": "node --test tests/cli.test.mjs",
+    "test:e2e": "node --test tests/e2e-scaffold.test.mjs"
+  }
+}
