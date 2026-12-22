@@ -10,7 +10,7 @@ import { assertZeroPatches } from "../src/cli.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN_PATH = path.resolve(__dirname, "..", "bin", "create.mjs");
 
-test("end-to-end scaffold verifies pinned tarball, zero patches, .env, and installs within 60s", () => {
+test("end-to-end scaffold verifies pinned tarball, zero patches, .env, and installs within its time budget", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-create-e2e-"));
   const target = path.join(root, "smoke-store");
   const skipInstall = process.env.DINKUS_CREATE_E2E_NO_INSTALL === "1";
@@ -46,10 +46,14 @@ test("end-to-end scaffold verifies pinned tarball, zero patches, .env, and insta
     const pkg = JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8"));
     assert.equal(pkg.name, "smoke-store");
 
+    assert.match(res.stderr, /^Note: --payments is deprecated[^\n]*$/m);
+    assert.doesNotMatch(res.stdout + res.stderr, /emdash_enc_v1_/, "the key must never be printed");
+
     const envText = fs.readFileSync(path.join(target, ".env"), "utf8");
     assert.match(envText, /EMDASH_SITE_URL=http:\/\/127\.0\.0\.1:4321/);
-    assert.match(envText, /STRIPE_SECRET_KEY/);
-    assert.match(envText, /AUTHNET_API_LOGIN_ID/);
+    assert.match(envText, /^EMDASH_ENCRYPTION_KEY=emdash_enc_v1_[A-Za-z0-9_-]{43}$/m);
+    assert.doesNotMatch(envText, /STRIPE|AUTHNET/);
+    assert.equal(fs.statSync(path.join(target, ".env")).mode & 0o777, 0o600);
 
     if (!skipInstall) {
       assert.ok(fs.existsSync(path.join(target, "node_modules")), "node_modules must be installed");
