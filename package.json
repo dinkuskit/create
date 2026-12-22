@@ -1,7 +1,7 @@
 {
   "name": "@dinkuskit/create",
   "version": "0.1.0",
-  "description": "Create a zero-patch, sandboxed EmDash + DinkusKit commerce store in 60 seconds (npm create @dinkuskit@latest)",
+  "description": "Create a zero-patch, sandboxed EmDash + DinkusKit commerce store (npm create @dinkuskit@latest)",
   "license": "MIT",
   "type": "module",
   "engines": {
