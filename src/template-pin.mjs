@@ -2,10 +2,10 @@
 // Every @dinkuskit/create release maps to one tested, zero-patch template commit.
 export const TEMPLATE_PIN = Object.freeze({
   repository: "dinkuskit/template-store",
-  commit: "d8afc616d2b8a2596018e297ccc5ee36f3ec774c",
+  commit: "a5f631b06f3bdb68e492e3d369361d575a1a1b18",
   tarballUrl:
-    "https://codeload.github.com/dinkuskit/template-store/tar.gz/d8afc616d2b8a2596018e297ccc5ee36f3ec774c",
-  sha256: "c3bfb8a7eaca58083833d4acc6895964d98edfca9e6ab919269ef2a4a1463523",
+    "https://codeload.github.com/dinkuskit/template-store/tar.gz/a5f631b06f3bdb68e492e3d369361d575a1a1b18",
+  sha256: "aaacb97be4e519f2680c7458672a06d5104f41050ced807f9015380c4282166b",
   expectedPnpm: "11.9.0",
 });
 
