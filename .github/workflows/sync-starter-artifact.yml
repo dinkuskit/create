@@ -119,6 +119,6 @@ jobs:
             cat starter/manifest.json
             echo '```'
             echo
-            echo "The build, the unit tests, and the packed-CLI scaffold proof passed in [this run]($RUN_URL). GitHub holds CI on a pull request opened by a workflow until someone approves it, so approve it before merging. Nothing is published until a version tag is pushed."
+            echo "The build, the unit tests, and the packed-CLI scaffold proof passed in [this run]($RUN_URL). Pull requests opened with the workflow token do not start CI automatically; close and reopen this pull request to start CI before merging. Nothing is published until a version tag is pushed."
           } > "$RUNNER_TEMP/body.md"
           gh pr create --base main --head "$branch" --title "chore(starter): ship template-store $TAG" --body-file "$RUNNER_TEMP/body.md"
