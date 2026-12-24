@@ -8,10 +8,11 @@ cd my-store
 pnpm dev
 ```
 
-Open the address it prints, then `/_emdash/admin` to set up the store. Commerce, Payments, and Email are installed from npm and mounted in EmDash's sandbox by default — no GitHub cloning or plugin builds on first start.
+Open the `Local` address it prints (`http://localhost:4321`), then `/_emdash/admin` to set up the store. Use `localhost`, not the `127.0.0.1` link it also prints: browsers refuse to make your admin passkey there. Commerce, Payments, and Email are installed from npm and mounted in EmDash's sandbox by default — no GitHub cloning or plugin builds on first start.
 
 - `pnpm dev` keeps your local database (`.artifacts/dev`) between runs. Use it day to day.
-- `pnpm dev:reset` clears `.artifacts/dev` (`pnpm dev:fresh` resets and starts over with demo products).
+- `pnpm dev:reset` clears `.artifacts/dev`.
+- To try the store with demo products, run `pnpm dev:reset`, then `DINKUS_STOREFRONT_PROFILE=proof pnpm dev`.
 - `pnpm run deploy` (not `pnpm deploy`) provisions resources and deploys the store to your Cloudflare account.
 
 ## Deploying to Cloudflare
@@ -32,13 +33,15 @@ The new store's `.env` holds a generated `EMDASH_ENCRYPTION_KEY`, which encrypts
 ## CLI Options
 
 ```text
-npm create @dinkuskit@latest [directory] [options]
+npm create @dinkuskit@latest [directory] -- [options]
 
   -y, --yes                         Accept defaults without prompting
   --no-install                      Skip pnpm install
   -v, --version                     Print version
   -h, --help                        Show help
 ```
+
+Keep the `--`: npm takes options written before it for itself, so `--no-install` without it still installs.
 
 `--payments` is deprecated and does nothing. Commands that still pass it print a note and continue.
 

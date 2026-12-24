@@ -53,11 +53,26 @@ test("toPackageSlug normalizes arbitrary folder names", () => {
   assert.equal(toPackageSlug("/tmp/---"), "my-dinkus-store");
 });
 
-test("renderEnvFile has the local settings and no payment placeholders", () => {
-  const env = renderEnvFile();
-  assert.match(env, /^EMDASH_SITE_URL=http:\/\/127\.0\.0\.1:4321$/m);
-  assert.match(env, /^DINKUS_STOREFRONT_PROFILE=proof$/m);
-  assert.doesNotMatch(env, /STRIPE|AUTHNET/);
+test("renderEnvFile sets nothing: a site address breaks passkey setup, and the proof profile makes a demo store", () => {
+  assert.deepEqual({ ...parseEnv(renderEnvFile()) }, {});
+});
+
+test("npm run build syntax-checks every shipped file: node --check reads only its first argument", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const { build } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts;
+  const shipped = ["bin", "src"].flatMap((dir) => fs.readdirSync(path.join(root, dir)).map((file) => `${dir}/${file}`));
+  assert.deepEqual(build.split(" && ").sort(), shipped.map((file) => `node --check ${file}`).sort());
+});
+
+test("package-lock.json carries the package version", () => {
+  const read = (file) => JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "..", file), "utf8"));
+  assert.equal(read("package-lock.json").version, read("package.json").version);
+  assert.equal(read("package-lock.json").packages[""].version, read("package.json").version);
+});
+
+test("the help puts options after --, where npm hands them on", () => {
+  assert.match(formatHelp(), /npm create @dinkuskit@latest \[directory\] -- \[options\]/);
+  assert.match(formatHelp(), /npm create @dinkuskit@latest my-store -- --no-install/);
 });
 
 const KEY = /^emdash_enc_v1_[A-Za-z0-9_-]{43}$/;
@@ -154,6 +169,8 @@ test("a scaffold never prints the key, and --payments adds one note and changes 
     assert.doesNotMatch(output.out + output.err, /emdash_enc_v1_/);
     assert.match(output.out, /Encryption key: created in \.env/);
     assert.match(output.out, /^ {2}pnpm dev$/m);
+    assert.match(output.out, /`Local` address.*\nUse localhost, not the 127\.0\.0\.1 link/);
+    assert.doesNotMatch(output.out, /dev:fresh/, "the template's dev:fresh resets nothing and serves an address passkeys refuse");
     assert.match(output.out, /^ {2}pnpm run deploy\b.*Workers Paid/m);
     assert.match(output.out, /Order emails need your own domain.*SMTP/i);
     assert.equal(output.err, "");
@@ -161,6 +178,62 @@ test("a scaffold never prints the key, and --payments adds one note and changes 
     // The template here is not the pinned one, so the run stops at the SHA check, after the note.
     await assert.rejects(main([path.join(root, "old"), "--yes", "--no-install", "--payments", "both", "--tarball", tarballPath], io), /SHA-256 mismatch/);
     assert.match(output.err, /^Note: --payments is deprecated[^\n]*\n$/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** Runs `fn` with only the named tools and the given scripts on PATH. */
+async function withPath(tools, scripts, fn) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-path-"));
+  for (const tool of tools) {
+    const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  for (const [name, body] of Object.entries(scripts)) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  }
+  const saved = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = saved;
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+test("a missing pnpm stops the run before anything is written, so the same command can be repeated", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-nopnpm-"));
+  const target = path.join(root, "store");
+  let out = "";
+  const io = { stdout: { write: (text) => { out += text; } }, stderr: { write() {} } };
+  try {
+    await withPath([], {}, () => assert.rejects(scaffoldStore({ targetDir: target }, io), /pnpm \(11\.9\.0\) is required/));
+    assert.equal(fs.existsSync(target), false);
+    assert.equal(out, "");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("with pnpm only through corepack, the next steps first put pnpm on PATH", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-steps-"));
+  fs.mkdirSync(path.join(root, "template-store"));
+  fs.writeFileSync(path.join(root, "template-store", "package.json"), JSON.stringify({ name: "template-store" }));
+  const tarballPath = path.join(root, "template.tar.gz");
+  assert.equal(spawnSync("tar", ["-czf", tarballPath, "-C", root, "template-store"]).status, 0);
+  const corepack = 'if [ "$2" = "--version" ]; then echo 11.9.0; fi';
+  const nextSteps = async (scripts, name) => {
+    let out = "";
+    const io = { stdout: { write: (text) => { out += text; } }, stderr: { write() {} } };
+    await withPath(["tar", "gzip"], scripts, () =>
+      scaffoldStore({ targetDir: path.join(root, name), tarballPath, skipShaCheck: true }, io));
+    return out;
+  };
+  try {
+    assert.match(await nextSteps({ corepack }, "a"), /^ {2}cd .*\n {2}corepack enable\b.*\n {2}pnpm dev$/m);
+    assert.doesNotMatch(await nextSteps({ corepack, pnpm: "echo 11.9.0" }, "b"), /corepack/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

@@ -1,6 +1,6 @@
 {
   "name": "@dinkuskit/create",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Create a zero-patch, sandboxed EmDash + DinkusKit commerce store (npm create @dinkuskit@latest)",
   "license": "MIT",
   "type": "module",
@@ -37,7 +37,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "node --check bin/create.mjs src/cli.mjs src/template-pin.mjs",
+    "build": "node --check bin/create.mjs && node --check src/cli.mjs && node --check src/template-pin.mjs",
     "test": "node --test tests/cli.test.mjs",
     "test:e2e": "node --test tests/e2e-scaffold.test.mjs"
   }
