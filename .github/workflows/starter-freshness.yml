@@ -1,0 +1,57 @@
+name: Starter freshness
+
+# Keeps one issue open while a stable dinkuskit/template-store starter release has gone more than 24 hours without
+# being embedded here, and closes it once none has.
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: starter-freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Compare the embedded starter with the released ones
+    if: github.repository == 'dinkuskit/create'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Open, update, or close the alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: A starter release is waiting to be shipped
+        run: |
+          set -euo pipefail
+          alert="$RUNNER_TEMP/alert.md"
+          gh api "repos/dinkuskit/template-store/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          node scripts/starter-freshness.mjs starter/manifest.json "$RUNNER_TEMP/releases.json" > "$alert"
+          # The bot's own issue: anyone can open one with the same title.
+          issue=$(gh issue list --state open --limit 1000 --json number,title,author |
+            jq -r --arg title "$TITLE" 'map(select(.title == $title and .author.is_bot)) | .[0].number // empty')
+
+          if [ -s "$alert" ]; then
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --body-file "$alert"
+            else
+              gh issue create --title "$TITLE" --body-file "$alert"
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --comment "No stable starter release has been waiting for more than 24 hours."
+          fi

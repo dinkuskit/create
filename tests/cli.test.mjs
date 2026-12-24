@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +16,7 @@ import {
   toPackageSlug,
   writeEnvFile,
 } from "../src/cli.mjs";
+import { writeStarter } from "./fake-starter.mjs";
 
 test("parseArgs parses flags and positional target", () => {
   const parsed = parseArgs(["my-shop", "--yes", "--no-install"]);
@@ -57,11 +57,14 @@ test("renderEnvFile sets nothing: a site address breaks passkey setup, and the p
   assert.deepEqual({ ...parseEnv(renderEnvFile()) }, {});
 });
 
-test("npm run build syntax-checks every shipped file: node --check reads only its first argument", () => {
+test("npm run build syntax-checks every shipped file and verifies the starter, and packing runs it", () => {
   const root = path.resolve(import.meta.dirname, "..");
-  const { build } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts;
+  const { build, prepack } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).scripts;
   const shipped = ["bin", "src"].flatMap((dir) => fs.readdirSync(path.join(root, dir)).map((file) => `${dir}/${file}`));
-  assert.deepEqual(build.split(" && ").sort(), shipped.map((file) => `node --check ${file}`).sort());
+  // One command per file: `node --check` reads only its first argument.
+  const expected = [...shipped.map((file) => `node --check ${file}`), "node scripts/import-starter-artifact.mjs --check"];
+  assert.deepEqual(build.split(" && ").sort(), expected.sort());
+  assert.equal(prepack, "npm run build");
 });
 
 test("package-lock.json carries the package version", () => {
@@ -149,11 +152,8 @@ test("writeEnvFile replaces an empty or unusable key and keeps every other line"
 
 test("a scaffold never prints the key, and --payments adds one note and changes nothing else", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-main-"));
-  const template = path.join(root, "template-store");
-  fs.mkdirSync(template);
-  fs.writeFileSync(path.join(template, "package.json"), JSON.stringify({ name: "template-store" }));
-  const tarballPath = path.join(root, "template.tar.gz");
-  assert.equal(spawnSync("tar", ["-czf", tarballPath, "-C", root, "template-store"]).status, 0);
+  const starterDir = writeStarter(path.join(root, "starter"));
+  const { sha256 } = JSON.parse(fs.readFileSync(path.join(starterDir, "manifest.json"), "utf8"));
   const output = { out: "", err: "" };
   const io = {
     stdin: {},
@@ -162,12 +162,14 @@ test("a scaffold never prints the key, and --payments adds one note and changes 
   };
   try {
     const target = path.join(root, "store");
-    await scaffoldStore({ targetDir: target, noInstall: true, tarballPath, skipShaCheck: true }, io);
+    await scaffoldStore({ targetDir: target, noInstall: true, starterDir }, io);
     const env = fs.readFileSync(path.join(target, ".env"), "utf8");
     assert.match(parseEnv(env).EMDASH_ENCRYPTION_KEY, KEY);
     assert.equal(fs.statSync(path.join(target, ".env")).mode & 0o777, 0o600);
     assert.doesNotMatch(output.out + output.err, /emdash_enc_v1_/);
     assert.match(output.out, /Encryption key: created in \.env/);
+    assert.ok(output.out.startsWith(`Unpacking starter 1.2.3 (dinkuskit/template-store@01234567)...\n  SHA-256 verified: ${sha256}\n`), output.out);
+    assert.match(output.out, /^ {2}Starter: 1\.2\.3 \(dinkuskit\/template-store@01234567\)$/m);
     assert.match(output.out, /^ {2}pnpm dev$/m);
     assert.match(output.out, /`Local` address.*\nUse localhost, not the 127\.0\.0\.1 link/);
     assert.doesNotMatch(output.out, /dev:fresh/, "the template's dev:fresh resets nothing and serves an address passkeys refuse");
@@ -175,21 +177,17 @@ test("a scaffold never prints the key, and --payments adds one note and changes 
     assert.match(output.out, /Order emails need your own domain.*SMTP/i);
     assert.equal(output.err, "");
 
-    // The template here is not the pinned one, so the run stops at the SHA check, after the note.
-    await assert.rejects(main([path.join(root, "old"), "--yes", "--no-install", "--payments", "both", "--tarball", tarballPath], io), /SHA-256 mismatch/);
+    // The store is there already, so this run stops at that check, after the note.
+    await assert.rejects(main([target, "--yes", "--no-install", "--payments", "both"], io), /not empty/);
     assert.match(output.err, /^Note: --payments is deprecated[^\n]*\n$/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-/** Runs `fn` with only the named tools and the given scripts on PATH. */
-async function withPath(tools, scripts, fn) {
+/** Runs `fn` with only the given scripts on PATH. */
+async function withPath(scripts, fn) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-path-"));
-  for (const tool of tools) {
-    const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
-    fs.symlinkSync(found, path.join(bin, tool));
-  }
   for (const [name, body] of Object.entries(scripts)) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   }
@@ -205,11 +203,12 @@ async function withPath(tools, scripts, fn) {
 
 test("a missing pnpm stops the run before anything is written, so the same command can be repeated", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-nopnpm-"));
+  const starterDir = writeStarter(path.join(root, "starter"));
   const target = path.join(root, "store");
   let out = "";
   const io = { stdout: { write: (text) => { out += text; } }, stderr: { write() {} } };
   try {
-    await withPath([], {}, () => assert.rejects(scaffoldStore({ targetDir: target }, io), /pnpm \(11\.9\.0\) is required/));
+    await withPath({}, () => assert.rejects(scaffoldStore({ targetDir: target, starterDir }, io), /pnpm \(11\.9\.0\) is required/));
     assert.equal(fs.existsSync(target), false);
     assert.equal(out, "");
   } finally {
@@ -219,16 +218,12 @@ test("a missing pnpm stops the run before anything is written, so the same comma
 
 test("with pnpm only through corepack, the next steps first put pnpm on PATH", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-steps-"));
-  fs.mkdirSync(path.join(root, "template-store"));
-  fs.writeFileSync(path.join(root, "template-store", "package.json"), JSON.stringify({ name: "template-store" }));
-  const tarballPath = path.join(root, "template.tar.gz");
-  assert.equal(spawnSync("tar", ["-czf", tarballPath, "-C", root, "template-store"]).status, 0);
+  const starterDir = writeStarter(path.join(root, "starter"));
   const corepack = 'if [ "$2" = "--version" ]; then echo 11.9.0; fi';
   const nextSteps = async (scripts, name) => {
     let out = "";
     const io = { stdout: { write: (text) => { out += text; } }, stderr: { write() {} } };
-    await withPath(["tar", "gzip"], scripts, () =>
-      scaffoldStore({ targetDir: path.join(root, name), tarballPath, skipShaCheck: true }, io));
+    await withPath(scripts, () => scaffoldStore({ targetDir: path.join(root, name), starterDir }, io));
     return out;
   };
   try {
@@ -239,7 +234,24 @@ test("with pnpm only through corepack, the next steps first put pnpm on PATH", a
   }
 });
 
-test("assertZeroPatches rejects patches/ and patchedDependencies and emdash postinstall", () => {
+test("a failed install still leaves the starter's version and digest on screen", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-failed-"));
+  const starterDir = writeStarter(path.join(root, "starter"));
+  const { sha256 } = JSON.parse(fs.readFileSync(path.join(starterDir, "manifest.json"), "utf8"));
+  let out = "";
+  const io = { stdout: { write: (text) => { out += text; } }, stderr: { write() {} } };
+  try {
+    const pnpm = 'if [ "$1" = "--version" ]; then echo 11.9.0; else exit 3; fi';
+    await withPath({ pnpm }, () => assert.rejects(scaffoldStore({ targetDir: path.join(root, "store"), starterDir }, io), /exit code 3/));
+    assert.match(out, /starter 1\.2\.3 /);
+    assert.ok(out.includes(sha256), out);
+    assert.doesNotMatch(out, /Ready in/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("assertZeroPatches rejects patches/ and patchedDependencies, wherever pnpm reads them, and emdash postinstall", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-zp-"));
   try {
     fs.writeFileSync(
@@ -258,6 +270,16 @@ test("assertZeroPatches rejects patches/ and patchedDependencies and emdash post
     );
     assert.throws(() => assertZeroPatches(dir), /patchedDependencies/);
 
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "ok-store" }));
+    for (const file of ["pnpm-workspace.yaml", "pnpm-lock.yaml"]) {
+      for (const key of ["patchedDependencies:", '"patchedDependencies" :']) {
+        fs.writeFileSync(path.join(dir, file), `packages: []\n${key}\n  emdash@1.7.1: fixes/a.patch\n`);
+        assert.throws(() => assertZeroPatches(dir), new RegExp(`${file} declares patchedDependencies`));
+      }
+      fs.writeFileSync(path.join(dir, file), "packages: [] # no patchedDependencies: here\n");
+      assert.doesNotThrow(() => assertZeroPatches(dir));
+    }
+
     fs.writeFileSync(
       path.join(dir, "package.json"),
       JSON.stringify({ name: "bad", scripts: { postinstall: "node patch-emdash.js" } }),
@@ -268,7 +290,7 @@ test("assertZeroPatches rejects patches/ and patchedDependencies and emdash post
   }
 });
 
-test("scaffoldStore refuses non-empty target directory and bad SHA-256", async () => {
+test("scaffoldStore refuses a target directory that is not empty", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-nonempty-"));
   try {
     fs.writeFileSync(path.join(dir, "existing.txt"), "keep");
@@ -276,25 +298,8 @@ test("scaffoldStore refuses non-empty target directory and bad SHA-256", async (
       () => scaffoldStore({ targetDir: dir, noInstall: true }),
       /not empty/,
     );
+    assert.deepEqual(fs.readdirSync(dir), ["existing.txt"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
-  }
-
-  const badTar = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-badsha-"));
-  const target = path.join(badTar, "store");
-  const fakeTgz = path.join(badTar, "fake.tar.gz");
-  fs.writeFileSync(fakeTgz, "not-the-pinned-tarball");
-  try {
-    await assert.rejects(
-      () =>
-        scaffoldStore({
-          targetDir: target,
-          noInstall: true,
-          tarballPath: fakeTgz,
-        }),
-      /SHA-256 mismatch/,
-    );
-  } finally {
-    fs.rmSync(badTar, { recursive: true, force: true });
   }
 });

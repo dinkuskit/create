@@ -1,0 +1,124 @@
+name: Sync starter artifact
+
+# Proposes a stable dinkuskit/template-store release as the starter this package ships. It stops at a pull request:
+# a person reviews and merges that, and release.yml publishes to npm only from a version tag.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable dinkuskit/template-store release tag (vX.Y.Z)
+        required: true
+        type: string
+  repository_dispatch:
+    types: [starter-release] # with client_payload {"tag": "vX.Y.Z"}
+
+permissions: {}
+
+concurrency:
+  group: sync-starter-artifact
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.event.client_payload.tag }}
+
+jobs:
+  verify:
+    name: Verify and test the released starter
+    if: github.repository == 'dinkuskit/create'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.import.outputs.base }}
+      sha256: ${{ steps.import.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Enable Corepack pnpm
+        run: corepack enable && corepack prepare pnpm@11.9.0 --activate
+
+      - name: Import the release and propose a patch version
+        id: import
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node scripts/import-starter-artifact.mjs --release "$TAG"
+          if git diff --quiet -- starter; then
+            echo "::notice::@dinkuskit/create already ships starter $TAG."
+            exit 0
+          fi
+          npm version patch --no-git-tag-version
+          {
+            echo "base=$(git rev-parse HEAD)"
+            echo "sha256=$(jq -r .sha256 starter/manifest.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build, test, and prove the packed CLI
+        if: steps.import.outputs.sha256
+        run: npm run build && npm test && npm run test:scaffold-proof
+
+  # The only job that can write. The tests above run the starter's dependencies, so they get a read-only token, and
+  # this job imports the release again instead of taking files from them.
+  propose:
+    name: Open the pull request
+    needs: verify
+    if: needs.verify.outputs.sha256
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ needs.verify.outputs.base }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA256: ${{ needs.verify.outputs.sha256 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          replaced=$(jq -r .starterVersion starter/manifest.json)
+          node scripts/import-starter-artifact.mjs --release "$TAG"
+          npm version patch --no-git-tag-version
+          if [ "$(jq -r .sha256 starter/manifest.json)" != "$TESTED_SHA256" ]; then
+            echo "::error::The $TAG starter changed after it was tested."
+            exit 1
+          fi
+
+          # Its own branch every time, so that a run that fails below can be repeated.
+          branch="starter/$TAG-$(date -u +%Y%m%d%H%M%S)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add starter package.json package-lock.json
+          git commit -m "chore(starter): ship template-store $TAG"
+          gh auth setup-git
+          git push origin "$branch"
+
+          {
+            echo "Ships the starter from [template-store $TAG](https://github.com/dinkuskit/template-store/releases/tag/$TAG) in place of $replaced, and proposes @dinkuskit/create $(jq -r .version package.json)."
+            echo
+            echo '```json'
+            cat starter/manifest.json
+            echo '```'
+            echo
+            echo "The build, the unit tests, and the packed-CLI scaffold proof passed in [this run]($RUN_URL). Pull requests opened with the workflow token do not start CI automatically; close and reopen this pull request to start CI before merging. Nothing is published until a version tag is pushed."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "chore(starter): ship template-store $TAG" --body-file "$RUNNER_TEMP/body.md"

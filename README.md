@@ -63,7 +63,7 @@ The new store's `.env` holds a generated `EMDASH_ENCRYPTION_KEY`, which encrypts
 
 - **Zero EmDash monkey-patches:** Runs true sandboxed EmDash plugins (`@dinkuskit/commerce`, `@dinkuskit/payments`, `@dinkuskit/email`, plus optional `@dinkuskit/ship`) via workerd/Miniflare — no `patches/` or `emdash` dist patching.
 - **Modular & multi-processor:** Direct merchant Stripe + Authorize.net ready (starts locally with no payment keys, and `.env` needs none).
-- **Reproducible pin:** Every `@dinkuskit/create` release embeds an exact `dinkuskit/template-store` commit SHA and verifies the tarball's SHA-256 before extraction.
+- **Reproducible starter:** Every `@dinkuskit/create` release carries your store's files inside the npm package, packed from one `dinkuskit/template-store` commit. The CLI verifies their SHA-256 before it writes anything, and prints the starter's version and digest.
 
 ## Interactive or scripted
 
@@ -106,8 +106,7 @@ These are the errors you are most likely to see. The CLI prints each one after `
 | `pnpm install --frozen-lockfile failed with exit code …` | pnpm's own error is just above. Your store and its `.env` are already in place, so do not scaffold again: fix the cause, then run `pnpm install --frozen-lockfile` in the store. |
 | `Target directory is not empty: …` | Choose a new folder name or clear the folder. If an earlier run stopped at `pnpm install`, keep the folder and follow the row above. |
 | `Target path exists and is not a directory: …` | A file already has that name. Choose another. |
-| `Failed to download template tarball after 3 attempts: …` | Check that your network can reach `codeload.github.com`, then run the same command again. |
-| `Template tarball SHA-256 mismatch: …` | The download is not the template this release was tested with, so nothing was unpacked. Run the same command again. If it keeps happening, [open an issue](https://github.com/dinkuskit/create/issues). |
+| `Starter archive SHA-256 mismatch: expected …, got …. Nothing was written.` | The starter shipped inside this package does not match its manifest, so nothing was written. Reinstall `@dinkuskit/create` (or clear npm's cache) and try again. If it keeps happening, [open an issue](https://github.com/dinkuskit/create/issues). |
 | `Unknown option: …` | Use only the [options above](#cli-options). |
 | `Unexpected positional argument: …` | Give one folder name, and put quotes around a name with spaces. |
 

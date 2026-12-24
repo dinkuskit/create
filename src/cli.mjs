@@ -1,12 +1,11 @@
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
-import { STRIP_TOP_LEVEL_PATHS, TEMPLATE_PIN } from "./template-pin.mjs";
+import { openStarter, readStarter, writeEntries } from "./starter.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PKG_JSON = JSON.parse(
@@ -38,8 +37,6 @@ export function parseArgs(argv) {
     paymentsFlag: false,
     help: false,
     version: false,
-    tarballPath: null,
-    skipShaCheck: false,
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -56,12 +53,6 @@ export function parseArgs(argv) {
       // Removed flag: still accepted, with its old value, so existing commands keep working.
       opts.paymentsFlag = true;
       if (arg === "--payments" && OLD_PAYMENTS_VALUES.includes(argv[i + 1])) i++;
-    } else if (arg === "--tarball") {
-      const val = argv[++i];
-      if (!val) throw new Error("--tarball requires a file path.");
-      opts.tarballPath = val;
-    } else if (arg.startsWith("--tarball=")) {
-      opts.tarballPath = arg.slice("--tarball=".length);
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}. Run with --help to see supported flags.`);
     } else if (!opts.targetDir) {
@@ -156,12 +147,6 @@ export function writeEnvFile(projectDir) {
   return kept ? "kept" : "created";
 }
 
-export function sha256File(filePath) {
-  const hash = crypto.createHash("sha256");
-  hash.update(fs.readFileSync(filePath));
-  return hash.digest("hex");
-}
-
 export function assertZeroPatches(projectDir) {
   const patchesDir = path.join(projectDir, "patches");
   if (fs.existsSync(patchesDir)) {
@@ -180,6 +165,13 @@ export function assertZeroPatches(projectDir) {
   if (pkg.patchedDependencies && Object.keys(pkg.patchedDependencies).length > 0) {
     throw new Error("Zero-patch violation: package.json declares patchedDependencies.");
   }
+  // pnpm 11 ignores package.json here: it reads patches from its workspace file and records them in the lockfile.
+  for (const file of ["pnpm-workspace.yaml", "pnpm-lock.yaml"]) {
+    const filePath = path.join(projectDir, file);
+    if (fs.existsSync(filePath) && /^["']?patchedDependencies["']?\s*:/m.test(fs.readFileSync(filePath, "utf8"))) {
+      throw new Error(`Zero-patch violation: ${file} declares patchedDependencies.`);
+    }
+  }
 
   const scripts = pkg.scripts || {};
   for (const hook of ["preinstall", "install", "postinstall", "prepare"]) {
@@ -188,46 +180,6 @@ export function assertZeroPatches(projectDir) {
       throw new Error(`Zero-patch violation: lifecycle script "${hook}" touches emdash/patch-package.`);
     }
   }
-}
-
-export function assertSafeTarEntries(tarballPath) {
-  const list = spawnSync("tar", ["-tzf", tarballPath], { encoding: "utf8" });
-  if (list.status !== 0) {
-    throw new Error(`Failed to inspect tarball: ${(list.stderr || "").trim()}`);
-  }
-  const entries = list.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
-  if (entries.length === 0) {
-    throw new Error("Downloaded template tarball is empty.");
-  }
-  for (const entry of entries) {
-    if (entry.startsWith("/") || entry.split("/").includes("..")) {
-      throw new Error(`Refusing unsafe tarball entry path: ${entry}`);
-    }
-  }
-}
-
-async function downloadTarball(url, destPath) {
-  let lastErr;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      const resp = await fetch(url, {
-        headers: { "User-Agent": `@dinkuskit/create/${CLI_VERSION}` },
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status} fetching ${url}`);
-      }
-      const buf = Buffer.from(await resp.arrayBuffer());
-      fs.writeFileSync(destPath, buf);
-      return;
-    } catch (err) {
-      lastErr = err;
-      if (attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1000 * attempt));
-      }
-    }
-  }
-  throw new Error(`Failed to download template tarball after 3 attempts: ${String(lastErr)}`);
 }
 
 function resolvePnpmCommand() {
@@ -263,101 +215,70 @@ function ensureEmptyTargetDir(targetDir) {
 
 export async function scaffoldStore(options, io = { stdout: process.stdout, stderr: process.stderr }) {
   const startMs = Date.now();
-  // Before anything is written, so that a run stopped here can simply be repeated.
+  // Both checks come before anything is written, so that a run stopped here can simply be repeated.
+  const starter = readStarter(options.starterDir);
+  const entries = openStarter(starter);
+  const { manifest } = starter;
   const pnpm = options.noInstall ? null : resolvePnpmCommand();
   if (!options.noInstall && !pnpm) {
     throw new Error(
-      `pnpm (${TEMPLATE_PIN.expectedPnpm}) is required. Enable it with \`corepack enable\` or \`npm i -g pnpm\`, then re-run.`,
+      `pnpm (${manifest.expectedPnpm}) is required. Enable it with \`corepack enable\` or \`npm i -g pnpm\`, then re-run.`,
     );
   }
   const absTarget = ensureEmptyTargetDir(options.targetDir);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dinkuskit-create-"));
+  const starterName = `${manifest.starterVersion} (${manifest.sourceRepository}@${manifest.sourceCommit.slice(0, 8)})`;
 
-  try {
-    const tarballPath = options.tarballPath
-      ? path.resolve(options.tarballPath)
-      : path.join(tmpDir, "template-store.tar.gz");
+  io.stdout.write(`Unpacking starter ${starterName}...\n  SHA-256 verified: ${manifest.sha256}\n`);
+  writeEntries(entries, absTarget);
 
-    if (!options.tarballPath) {
-      io.stdout.write(
-        `Fetching ${TEMPLATE_PIN.repository}@${TEMPLATE_PIN.commit.slice(0, 8)}...\n`,
-      );
-      await downloadTarball(TEMPLATE_PIN.tarballUrl, tarballPath);
+  const pkgPath = path.join(absTarget, "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  pkg.name = toPackageSlug(absTarget);
+  fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+
+  assertZeroPatches(absTarget);
+
+  const encryptionKey = writeEnvFile(absTarget);
+
+  let installed = false;
+  if (pnpm) {
+    io.stdout.write(`Installing dependencies with pnpm ${pnpm.version}...\n`);
+    const inst = spawnSync(pnpm.cmd, [...pnpm.prefixArgs, "install", "--frozen-lockfile"], {
+      cwd: absTarget,
+      stdio: "inherit",
+    });
+    if (inst.status !== 0) {
+      throw new Error(`pnpm install --frozen-lockfile failed with exit code ${inst.status ?? 1}.`);
     }
-
-    const actualSha = sha256File(tarballPath);
-    if (!options.skipShaCheck && actualSha !== TEMPLATE_PIN.sha256) {
-      throw new Error(
-        `Template tarball SHA-256 mismatch: expected ${TEMPLATE_PIN.sha256}, got ${actualSha}`,
-      );
-    }
-
-    assertSafeTarEntries(tarballPath);
-
-    const extract = spawnSync(
-      "tar",
-      ["-xzf", tarballPath, "--strip-components=1", "-C", absTarget],
-      { encoding: "utf8" },
-    );
-    if (extract.status !== 0) {
-      throw new Error(`Failed to extract template tarball: ${(extract.stderr || "").trim()}`);
-    }
-
-    for (const rel of STRIP_TOP_LEVEL_PATHS) {
-      fs.rmSync(path.join(absTarget, rel), { recursive: true, force: true });
-    }
-
-    const pkgPath = path.join(absTarget, "package.json");
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-    pkg.name = toPackageSlug(absTarget);
-    fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
-
-    assertZeroPatches(absTarget);
-
-    const encryptionKey = writeEnvFile(absTarget);
-
-    let installed = false;
-    if (pnpm) {
-      io.stdout.write(`Installing dependencies with pnpm ${pnpm.version}...\n`);
-      const inst = spawnSync(pnpm.cmd, [...pnpm.prefixArgs, "install", "--frozen-lockfile"], {
-        cwd: absTarget,
-        stdio: "inherit",
-      });
-      if (inst.status !== 0) {
-        throw new Error(`pnpm install --frozen-lockfile failed with exit code ${inst.status ?? 1}.`);
-      }
-      installed = true;
-    }
-
-    const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(1);
-    const relDir = path.relative(process.cwd(), absTarget) || ".";
-    io.stdout.write(
-      [
-        "",
-        `Ready in ${elapsedSec}s — zero-patch sandboxed EmDash + DinkusKit store created at ${relDir}`,
-        `  Template pin: ${TEMPLATE_PIN.repository}@${TEMPLATE_PIN.commit.slice(0, 8)} (SHA-256 verified)`,
-        `  Encryption key: ${encryptionKey} in .env (owner-only file; back it up)`,
-        "",
-        "Next steps:",
-        `  cd ${relDir}`,
-        ...(pnpm?.cmd === "corepack" ? ["  corepack enable   # puts pnpm on your PATH"] : []),
-        ...(installed ? [] : ["  pnpm install --frozen-lockfile"]),
-        "  pnpm dev",
-        "  pnpm run deploy   # deploy to Cloudflare (Workers Paid required)",
-        "",
-        "Open the `Local` address `pnpm dev` prints, then /_emdash/admin to set up the store.",
-        "Use localhost, not the 127.0.0.1 link it also prints: browsers refuse to make your admin passkey there.",
-        "`pnpm dev` keeps your local database between runs; `pnpm dev:reset` clears it.",
-        "To try the store with demo products: `pnpm dev:reset`, then `DINKUS_STOREFRONT_PROFILE=proof pnpm dev`.",
-        "Order emails need your own domain (Cloudflare Email Sending) or SMTP — workers.dev cannot send email by default.",
-        "",
-      ].join("\n"),
-    );
-
-    return { targetDir: absTarget, elapsedMs: Date.now() - startMs, installed };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    installed = true;
   }
+
+  const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(1);
+  const relDir = path.relative(process.cwd(), absTarget) || ".";
+  io.stdout.write(
+    [
+      "",
+      `Ready in ${elapsedSec}s — zero-patch sandboxed EmDash + DinkusKit store created at ${relDir}`,
+      `  Starter: ${starterName}`,
+      `  Encryption key: ${encryptionKey} in .env (owner-only file; back it up)`,
+      "",
+      "Next steps:",
+      `  cd ${relDir}`,
+      ...(pnpm?.cmd === "corepack" ? ["  corepack enable   # puts pnpm on your PATH"] : []),
+      ...(installed ? [] : ["  pnpm install --frozen-lockfile"]),
+      "  pnpm dev",
+      "  pnpm run deploy   # deploy to Cloudflare (Workers Paid required)",
+      "",
+      "Open the `Local` address `pnpm dev` prints, then /_emdash/admin to set up the store.",
+      "Use localhost, not the 127.0.0.1 link it also prints: browsers refuse to make your admin passkey there.",
+      "`pnpm dev` keeps your local database between runs; `pnpm dev:reset` clears it.",
+      "To try the store with demo products: `pnpm dev:reset`, then `DINKUS_STOREFRONT_PROFILE=proof pnpm dev`.",
+      "Order emails need your own domain (Cloudflare Email Sending) or SMTP — workers.dev cannot send email by default.",
+      "",
+    ].join("\n"),
+  );
+
+  return { targetDir: absTarget, elapsedMs: Date.now() - startMs, installed };
 }
 
 export async function main(argv, io = { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr }) {

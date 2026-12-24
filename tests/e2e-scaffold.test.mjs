@@ -73,7 +73,7 @@ async function assertPasskeySetup(target) {
   }
 }
 
-test("end-to-end scaffold verifies pinned tarball, zero patches, .env, installs within its time budget, and lets the owner make an admin", async () => {
+test("end-to-end scaffold verifies the embedded starter, zero patches, .env, installs within its time budget, and lets the owner make an admin", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dinkus-create-e2e-"));
   const target = path.join(root, "smoke-store");
   const skipInstall = process.env.DINKUS_CREATE_E2E_NO_INSTALL === "1";
@@ -103,8 +103,8 @@ test("end-to-end scaffold verifies pinned tarball, zero patches, .env, installs 
     assert.ok(fs.existsSync(path.join(target, "astro.config.mjs")));
     assert.ok(fs.existsSync(path.join(target, "seed", "seed.json")));
     assert.ok(fs.existsSync(path.join(target, ".env")));
-    assert.ok(!fs.existsSync(path.join(target, ".grilltrack")), ".grilltrack must be stripped");
-    assert.ok(!fs.existsSync(path.join(target, ".github")), ".github must be stripped");
+    assert.ok(!fs.existsSync(path.join(target, ".grilltrack")), ".grilltrack must stay out");
+    assert.ok(!fs.existsSync(path.join(target, ".github")), ".github must stay out");
 
     const pkg = JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8"));
     assert.equal(pkg.name, "smoke-store");

@@ -33,12 +33,15 @@
   "files": [
     "bin",
     "src",
+    "starter",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "node --check bin/create.mjs && node --check src/cli.mjs && node --check src/template-pin.mjs",
-    "test": "node --test tests/cli.test.mjs",
+    "build": "node --check bin/create.mjs && node --check src/cli.mjs && node --check src/starter.mjs && node scripts/import-starter-artifact.mjs --check",
+    "prepack": "npm run build",
+    "test": "node --test tests/cli.test.mjs tests/starter.test.mjs",
+    "test:scaffold-proof": "node --test tests/scaffold-proof.test.mjs",
     "test:e2e": "node --test tests/e2e-scaffold.test.mjs"
   }
 }

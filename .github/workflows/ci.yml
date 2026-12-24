@@ -42,5 +42,8 @@ jobs:
       - name: End-to-end scaffold proof (SHA-256 + zero-patch + 60s budget)
         run: npm run test:e2e
 
+      - name: Packed CLI scaffold proof (embedded starter, no git, nothing downloaded by the CLI)
+        run: npm run test:scaffold-proof
+
       - name: Verify npm pack output
         run: npm pack --dry-run
