@@ -8,10 +8,16 @@ cd my-store
 pnpm dev
 ```
 
-Then open the address it prints, and `/_emdash/admin` to set up the store. The first start takes longer because it fetches and builds the store's plugins.
+Open the address it prints, then `/_emdash/admin` to set up the store. Commerce, Payments, and Email are installed from npm and mounted in EmDash's sandbox by default — no GitHub cloning or plugin builds on first start.
 
 - `pnpm dev` keeps your local database (`.artifacts/dev`) between runs. Use it day to day.
-- `pnpm dev:fresh` **deletes** that database and starts over with demo products. Use it only for a throwaway look.
+- `pnpm dev:reset` clears `.artifacts/dev` (`pnpm dev:fresh` resets and starts over with demo products).
+- `pnpm run deploy` (not `pnpm deploy`) provisions resources and deploys the store to your Cloudflare account.
+
+## Deploying to Cloudflare
+
+- **Workers Paid required:** Sandboxed EmDash plugins use Cloudflare Worker Loader and exceed the Free plan bundle limit.
+- **Order emails:** The default `workers.dev` hostname cannot send email. Connect a custom domain with Cloudflare Email Sending or configure SMTP in Email settings to send order notifications.
 
 ## Your encryption key
 
@@ -19,8 +25,8 @@ The new store's `.env` holds a generated `EMDASH_ENCRYPTION_KEY`, which encrypts
 
 ## Why DinkusKit
 
-- **Zero EmDash monkey-patches:** Runs true sandboxed EmDash Registry plugins (`@dinkuskit/commerce`, `@dinkuskit/payments`, `@dinkuskit/ship`) via workerd/Miniflare — no `patches/` or `emdash` dist patching.
-- **Modular & multi-processor:** Stripe + Authorize.net ready (starts locally with no payment keys, and `.env` needs none).
+- **Zero EmDash monkey-patches:** Runs true sandboxed EmDash plugins (`@dinkuskit/commerce`, `@dinkuskit/payments`, `@dinkuskit/email`, plus optional `@dinkuskit/ship`) via workerd/Miniflare — no `patches/` or `emdash` dist patching.
+- **Modular & multi-processor:** Direct merchant Stripe + Authorize.net ready (starts locally with no payment keys, and `.env` needs none).
 - **Reproducible pin:** Every `@dinkuskit/create` release embeds an exact `dinkuskit/template-store` commit SHA and verifies the tarball's SHA-256 before extraction.
 
 ## CLI Options
@@ -44,5 +50,5 @@ npm create @dinkuskit@latest [directory] [options]
 ## Links
 
 - Website & docs: https://dinkuskit.com
-- Core plugins: [`@dinkuskit/commerce`](https://www.npmjs.com/package/@dinkuskit/commerce) · [`@dinkuskit/payments`](https://www.npmjs.com/package/@dinkuskit/payments) · [`@dinkuskit/ship`](https://www.npmjs.com/package/@dinkuskit/ship)
+- Core plugins: [`@dinkuskit/commerce`](https://www.npmjs.com/package/@dinkuskit/commerce) · [`@dinkuskit/payments`](https://www.npmjs.com/package/@dinkuskit/payments) · [`@dinkuskit/email`](https://www.npmjs.com/package/@dinkuskit/email) · [`@dinkuskit/ship`](https://www.npmjs.com/package/@dinkuskit/ship)
 - Store template: https://github.com/dinkuskit/template-store

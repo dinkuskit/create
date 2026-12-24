@@ -154,6 +154,8 @@ test("a scaffold never prints the key, and --payments adds one note and changes 
     assert.doesNotMatch(output.out + output.err, /emdash_enc_v1_/);
     assert.match(output.out, /Encryption key: created in \.env/);
     assert.match(output.out, /^ {2}pnpm dev$/m);
+    assert.match(output.out, /^ {2}pnpm run deploy\b.*Workers Paid/m);
+    assert.match(output.out, /Order emails need your own domain.*SMTP/i);
     assert.equal(output.err, "");
 
     // The template here is not the pinned one, so the run stops at the SHA check, after the note.
