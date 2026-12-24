@@ -17,7 +17,7 @@ npm pack --dry-run
 
 - **Pinned template integrity**: `src/template-pin.mjs` (`TEMPLATE_PIN`) pins one immutable `dinkuskit/template-store` commit SHA and tarball SHA-256. Never bypass SHA-256 or unsafe tar-path verification.
 - **Zero-patch & strip list**: `assertZeroPatches` must reject `patches/`, `patchedDependencies`, and `emdash`/`patch-package` lifecycle hooks. `STRIP_TOP_LEVEL_PATHS` strips internal governance dirs (including template `AGENTS.md`) from scaffolded stores.
-- **`.env` key hygiene**: `writeEnvFile` writes mode `0600`, preserves valid `EMDASH_ENCRYPTION_KEY`, and never prints the key to stdout/stderr.
+- **`.env` key hygiene**: `writeEnvFile` writes mode `0600`, preserves valid `EMDASH_ENCRYPTION_KEY`, and never prints the key to stdout/stderr. Put nothing else in it: the template reads `EMDASH_SITE_URL` and `DINKUS_STOREFRONT_PROFILE` from `.env`, and a fixed address breaks the first admin's passkey. E2E proves the passkey on a running store.
 - **Zero runtime deps & compat**: Keep zero `dependencies` in `package.json`; keep deprecated `--payments` accepted with a stderr note.
 
 ## Gates
