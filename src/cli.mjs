@@ -338,9 +338,11 @@ export async function scaffoldStore(options, io = { stdout: process.stdout, stde
         `  cd ${relDir}`,
         ...(installed ? [] : ["  pnpm install --frozen-lockfile"]),
         "  pnpm dev",
+        "  pnpm run deploy   # deploy to Cloudflare (Workers Paid required)",
         "",
-        "Then open the address it prints, and /_emdash/admin to set up the store.",
-        "`pnpm dev` keeps your local database between runs. `pnpm dev:fresh` deletes it and starts over with demo products.",
+        "Open the address `pnpm dev` prints, then /_emdash/admin to set up the store.",
+        "`pnpm dev` keeps your local database between runs; `pnpm dev:reset` clears it (`pnpm dev:fresh` resets with demo products).",
+        "Order emails need your own domain (Cloudflare Email Sending) or SMTP — workers.dev cannot send email by default.",
         "",
       ].join("\n"),
     );

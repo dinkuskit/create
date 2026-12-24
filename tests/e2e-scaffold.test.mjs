@@ -45,6 +45,11 @@ test("end-to-end scaffold verifies pinned tarball, zero patches, .env, and insta
 
     const pkg = JSON.parse(fs.readFileSync(path.join(target, "package.json"), "utf8"));
     assert.equal(pkg.name, "smoke-store");
+    assert.equal(pkg.scripts?.dev, "astro dev");
+    assert.equal(pkg.scripts?.deploy, "node scripts/deploy.mjs");
+    for (const dep of ["@dinkuskit/commerce", "@dinkuskit/payments", "@dinkuskit/email", "@dinkuskit/courier"]) {
+      assert.ok(pkg.dependencies?.[dep], `scaffolded package.json must pin ${dep}`);
+    }
 
     assert.match(res.stderr, /^Note: --payments is deprecated[^\n]*$/m);
     assert.doesNotMatch(res.stdout + res.stderr, /emdash_enc_v1_/, "the key must never be printed");
