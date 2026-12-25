@@ -35,8 +35,11 @@ async function freePort() {
 async function assertPasskeySetup(target) {
   const port = await freePort();
   // Astro runs its dev server in the background when it sees a coding agent; keep it in this process group.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    !/^(CLAUDE|CODEX|CURSOR|GEMINI|AI_AGENT|AGENT)/.test(name) && !["EMDASH_SITE_URL", "SITE_URL", "DINKUS_STOREFRONT_PROFILE"].includes(name)));
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      !/^(CLAUDE|CODEX|CURSOR|GEMINI|ANTIGRAVITY|AI_AGENT|AGENT)/.test(name) && !["EMDASH_SITE_URL", "SITE_URL", "DINKUS_STOREFRONT_PROFILE"].includes(name))),
+    ASTRO_DEV_BACKGROUND: "0",
+  };
   const dev = spawn("pnpm", ["dev", "--port", String(port)], { cwd: target, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
   const exited = new Promise((resolve) => dev.once("close", resolve));
   let log = "";
@@ -110,7 +113,7 @@ test("end-to-end scaffold verifies the embedded starter, zero patches, .env, ins
     assert.equal(pkg.name, "smoke-store");
     assert.equal(pkg.scripts?.dev, "astro dev");
     assert.equal(pkg.scripts?.deploy, "node scripts/deploy.mjs");
-    for (const dep of ["@dinkuskit/commerce", "@dinkuskit/payments", "@dinkuskit/email", "@dinkuskit/courier"]) {
+    for (const dep of ["@dinkuskit/commerce", "@dinkuskit/payments", "@dinkuskit/email", "@dinkuskit/courier", "@dinkuskit/host"]) {
       assert.ok(pkg.dependencies?.[dep], `scaffolded package.json must pin ${dep}`);
     }
 
