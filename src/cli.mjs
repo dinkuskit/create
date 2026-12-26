@@ -55,7 +55,10 @@ export function parseArgs(argv) {
       if (arg === "--payments" && OLD_PAYMENTS_VALUES.includes(argv[i + 1])) i++;
     } else if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}. Run with --help to see supported flags.`);
-    } else if (!opts.targetDir) {
+    } else if (opts.targetDir === null) {
+      if (arg.trim() === "") {
+        throw new Error("Store directory cannot be empty. Omit the argument to use my-dinkus-store.");
+      }
       opts.targetDir = arg;
     } else {
       throw new Error(`Unexpected positional argument: ${arg}`);
@@ -94,6 +97,17 @@ export function toPackageSlug(dirPath) {
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^[._-]+|[._-]+$/g, "");
   return slug || "my-dinkus-store";
+}
+
+/** Quote a path for the `cd` hint. Safe names stay unquoted; spaces and shell characters are wrapped. */
+export function shellQuote(value, platform = process.platform) {
+  const text = String(value);
+  if (platform === "win32") {
+    if (/^[A-Za-z0-9_./\\:-]+$/u.test(text)) return text;
+    return `"${text.replace(/"/gu, '\\"')}"`;
+  }
+  if (/^[A-Za-z0-9_./-]+$/u.test(text)) return text;
+  return `'${text.replace(/'/gu, `'\\''`)}'`;
 }
 
 /**
@@ -263,7 +277,7 @@ export async function scaffoldStore(options, io = { stdout: process.stdout, stde
       `  Encryption key: ${encryptionKey} in .env (owner-only file; back it up)`,
       "",
       "Next steps:",
-      `  cd ${relDir}`,
+      `  cd ${shellQuote(relDir)}`,
       ...(pnpm?.cmd === "corepack" ? ["  corepack enable   # puts pnpm on your PATH"] : []),
       ...(installed ? [] : ["  pnpm install --frozen-lockfile"]),
       "  pnpm dev",
@@ -308,7 +322,7 @@ export async function main(argv, io = { stdin: process.stdin, stdout: process.st
       rl.close();
     }
   } else {
-    opts.targetDir = opts.targetDir || "my-dinkus-store";
+    opts.targetDir = opts.targetDir ?? "my-dinkus-store";
   }
 
   await scaffoldStore(opts, io);
