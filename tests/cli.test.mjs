@@ -13,6 +13,7 @@ import {
   parseArgs,
   renderEnvFile,
   scaffoldStore,
+  shellQuote,
   toPackageSlug,
   writeEnvFile,
 } from "../src/cli.mjs";
@@ -28,6 +29,19 @@ test("parseArgs parses flags and positional target", () => {
 
 test("parseArgs rejects unknown flags", () => {
   assert.throws(() => parseArgs(["--unknown-flag"]), /Unknown option/);
+});
+
+test("parseArgs rejects an explicit empty directory and still defaults when the argument is omitted", () => {
+  assert.throws(() => parseArgs([""]), /cannot be empty/);
+  assert.throws(() => parseArgs(["   "]), /cannot be empty/);
+  assert.equal(parseArgs([]).targetDir, null);
+  assert.equal(parseArgs(["--yes"]).targetDir, null);
+});
+
+test("shellQuote wraps names with spaces or shell characters", () => {
+  assert.equal(shellQuote("my-store"), "my-store");
+  assert.equal(shellQuote("Bad Name!"), "'Bad Name!'");
+  assert.equal(shellQuote("it's"), `'it'\\''s'`);
 });
 
 test("parseArgs still accepts the deprecated --payments, with or without its old value", () => {
@@ -228,6 +242,8 @@ test("with pnpm only through corepack, the next steps first put pnpm on PATH", a
   };
   try {
     assert.match(await nextSteps({ corepack }, "a"), /^ {2}cd .*\n {2}corepack enable\b.*\n {2}pnpm dev$/m);
+    const spaced = await nextSteps({ corepack, pnpm: "echo 11.9.0" }, "Bad Name!");
+    assert.match(spaced, /^ {2}cd '.*Bad Name!'$/m);
     assert.doesNotMatch(await nextSteps({ corepack, pnpm: "echo 11.9.0" }, "b"), /corepack/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

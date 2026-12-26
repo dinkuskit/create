@@ -76,7 +76,7 @@ The CLI asks one question, the folder name, and only when you run it in a termin
 | `npm create @dinkuskit@latest -- --yes` | Asks nothing and uses `my-dinkus-store`. |
 | `npm create @dinkuskit@latest my-store -- --no-install` | Skips `pnpm install`. Run `pnpm install --frozen-lockfile` in the store before `pnpm dev`. |
 
-Without a terminal, as in CI, it asks nothing and uses the folder you name, or `my-dinkus-store`. If it fails, it exits with code 1.
+Without a terminal, as in CI, it asks nothing and uses the folder you name, or `my-dinkus-store`. An empty folder name (`""`) is refused. If it fails, it exits with code 1. The next-step `cd` line quotes the folder when the name has spaces or shell characters.
 
 The first time, npm itself may ask `Ok to proceed? (y)` before it downloads the CLI. To answer that in advance, run `npm create --yes @dinkuskit@latest my-store`.
 
