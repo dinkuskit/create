@@ -38,10 +38,14 @@ test("parseArgs rejects an explicit empty directory and still defaults when the 
   assert.equal(parseArgs(["--yes"]).targetDir, null);
 });
 
-test("shellQuote wraps names with spaces or shell characters", () => {
-  assert.equal(shellQuote("my-store"), "my-store");
-  assert.equal(shellQuote("Bad Name!"), "'Bad Name!'");
-  assert.equal(shellQuote("it's"), `'it'\\''s'`);
+test("shellQuote wraps names with spaces or shell characters and preserves native Windows paths", () => {
+  assert.equal(shellQuote("my-store", "darwin"), "my-store");
+  assert.equal(shellQuote("stores/shop", "linux"), "stores/shop");
+  assert.equal(shellQuote("Bad Name!", "darwin"), "'Bad Name!'");
+  assert.equal(shellQuote("it's", "linux"), `'it'\\''s'`);
+  assert.equal(shellQuote("stores\\shop", "win32"), "stores\\shop");
+  assert.equal(shellQuote("C:\\stores\\shop", "win32"), "C:\\stores\\shop");
+  assert.equal(shellQuote("stores\\Bad Name!", "win32"), '"stores\\Bad Name!"');
 });
 
 test("parseArgs still accepts the deprecated --payments, with or without its old value", () => {

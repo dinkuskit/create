@@ -100,9 +100,14 @@ export function toPackageSlug(dirPath) {
 }
 
 /** Quote a path for the `cd` hint. Safe names stay unquoted; spaces and shell characters are wrapped. */
-export function shellQuote(value) {
-  if (/^[A-Za-z0-9_./-]+$/u.test(value)) return value;
-  return `'${String(value).replace(/'/gu, `'\\''`)}'`;
+export function shellQuote(value, platform = process.platform) {
+  const text = String(value);
+  if (platform === "win32") {
+    if (/^[A-Za-z0-9_./\\:-]+$/u.test(text)) return text;
+    return `"${text.replace(/"/gu, '\\"')}"`;
+  }
+  if (/^[A-Za-z0-9_./-]+$/u.test(text)) return text;
+  return `'${text.replace(/'/gu, `'\\''`)}'`;
 }
 
 /**
