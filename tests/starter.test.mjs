@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { scaffoldStore } from "../src/cli.mjs";
 import { openStarter, readArchive, readStarter, STARTER_DIR, writeEntries } from "../src/starter.mjs";
@@ -42,6 +43,34 @@ test("the embedded starter carries a store's dotfiles and lockfile, and none of 
   assert.deepEqual(Object.keys(manifest), [
     "sourceRepository", "sourceCommit", "starterVersion", "sha256", "fileCount", "unpackedBytes", "expectedPnpm", "emdashVersion",
   ]);
+});
+
+test("the embedded starter passes a named { email, name } sender for Cloudflare Email Sending", async (t) => {
+  const { manifest, archive } = readStarter();
+  const entries = openStarter({ manifest, archive });
+  const sender = entries.find((entry) => !entry.directory && entry.path === "src/features/store-email/sender.mjs");
+  assert.ok(sender, "embedded starter must include src/features/store-email/sender.mjs");
+
+  const dir = tempDir(t);
+  const senderPath = path.join(dir, "sender.mjs");
+  fs.writeFileSync(senderPath, sender.data);
+  const { storeCloudflareEmail, storeEmailFrom } = await import(pathToFileURL(senderPath).href);
+
+  const defaultFrom = storeEmailFrom({}, "https://shop.example.com");
+  assert.equal(defaultFrom, "orders@shop.example.com");
+  const defaultPlugin = storeCloudflareEmail(defaultFrom);
+  assert.equal(defaultPlugin.id, "cloudflare-email");
+  assert.deepEqual(defaultPlugin.options.from, {
+    email: "orders@shop.example.com",
+    name: "shop.example.com",
+  });
+
+  const customFrom = storeEmailFrom({ DINKUS_EMAIL_FROM: "hello@brand.test" }, "https://shop.example.com");
+  assert.equal(customFrom, "hello@brand.test");
+  assert.deepEqual(storeCloudflareEmail(customFrom).options.from, {
+    email: "hello@brand.test",
+    name: "brand.test",
+  });
 });
 
 test("an archive that holds a link or a device, or that could write outside the store, is refused before anything is written", async (t) => {
@@ -230,6 +259,66 @@ test("the import script packs only a commit's merchant files, and packing it aga
   assert.equal(skipped.status, 1);
   assert.match(skipped.stderr, /^Error: git archive skipped scripts\/deploy\.mjs\.$/m);
   assert.deepEqual(readStarter(first), { manifest, archive });
+});
+
+test("the import script packs starter/ at the archive root when the template keeps its store in a subtree", (t) => {
+  const root = tempDir(t);
+  const checkout = path.join(root, "template-store");
+  const files = {
+    // Monorepo root files must never enter the merchant archive.
+    "package.json": JSON.stringify({ name: "@dinkuskit/template-store", private: true }),
+    "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+    "AGENTS.md": "# Internal\n",
+    "apps/demo/index.ts": "export {};\n",
+    ...Object.fromEntries(STORE_FILES.map(({ name, data }) => [`starter/${name}`, data])),
+    "starter/src/features/store-email/sender.mjs": "export const ok = true;\n",
+    "starter/scripts/agent-skills": "internal\n",
+  };
+  for (const [name, data] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(checkout, name)), { recursive: true });
+    fs.writeFileSync(path.join(checkout, name), data);
+  }
+  const git = (...args) => {
+    const env = {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_DATE: "2025-01-02T03:04:05Z",
+      GIT_COMMITTER_DATE: "2025-01-02T03:04:05Z",
+    };
+    const run = spawnSync("git", ["-C", checkout, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
+  };
+  git("init", "--quiet");
+  git("add", "--all");
+  git("commit", "--quiet", "--message", "subtree store");
+  const commit = git("rev-parse", "HEAD").trim();
+
+  const first = path.join(root, "first");
+  const second = path.join(root, "second");
+  for (const outDir of [first, second]) {
+    const run = runScript("import-starter-artifact.mjs", [
+      "--checkout", checkout, "--commit", commit, "--version", "0.1.0", "--dir", outDir,
+    ]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(/^Left out of the store: (.*)$/m.exec(run.stderr)[1].split(", ").sort(), [
+      "AGENTS.md",
+      "apps",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "starter/scripts/agent-skills",
+    ]);
+  }
+  const imported = readStarter(first);
+  assert.equal(imported.manifest.sourceCommit, commit);
+  assert.equal(Number.parseInt(gunzipSync(imported.archive).toString("utf8", 136, 148).trim(), 8), 1735787045);
+  assert.deepEqual(readStarter(second), imported, "subtree packing must be deterministic");
+  const paths = openStarter(imported).filter((entry) => !entry.directory).map((entry) => entry.path).sort();
+  assert.deepEqual(paths, [".gitignore", ".nvmrc", "package.json", "pnpm-lock.yaml", "src/features/store-email/sender.mjs"]);
 });
 
 test("npm run build and npm pack refuse a starter that must not ship", (t) => {

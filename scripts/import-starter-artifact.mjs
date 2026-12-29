@@ -121,15 +121,27 @@ function packCommit({ checkout, commit, version }) {
   const settings = ["--literal-pathspecs", "-c", "tar.umask=0022", "-c", "core.autocrlf=false"];
   const git = (...args) => run("git", ["-C", checkout, ...settings, ...args]);
   const sourceCommit = git("rev-parse", "--verify", `${commit}^{commit}`).toString().trim();
-  const all = git("ls-tree", "-r", "-z", "--name-only", sourceCommit).toString().split("\0").filter(Boolean);
+  const rootFiles = git("ls-tree", "-r", "-z", "--name-only", sourceCommit).toString().split("\0").filter(Boolean);
+  // template-store moved the merchant store into starter/; keep root support for older commits and tests.
+  const subtree = rootFiles.includes("starter/package.json");
+  const tree = subtree ? `${sourceCommit}:starter` : sourceCommit;
+  const all = subtree ? git("ls-tree", "-r", "-z", "--name-only", tree).toString().split("\0").filter(Boolean) : rootFiles;
   const files = all.filter(isMerchantPath);
   if (files.length === 0) throw new Error(`${commit} has none of the store's files.`);
-  const leftOut = all.filter((file) => !isMerchantPath(file)).map((file) => {
-    const topLevel = file.split("/", 1)[0];
-    return MERCHANT_PATHS.has(topLevel) ? file : topLevel;
-  });
+  const leftOut = [
+    ...(subtree ? rootFiles.filter((file) => !file.startsWith("starter/")).map((file) => file.split("/", 1)[0]) : []),
+    ...all.filter((file) => !isMerchantPath(file)).map((file) => {
+      const topLevel = file.split("/", 1)[0];
+      const rel = MERCHANT_PATHS.has(topLevel) ? file : topLevel;
+      return subtree ? `starter/${rel}` : rel;
+    }),
+  ];
   process.stderr.write(`Left out of the store: ${[...new Set(leftOut)].join(", ") || "nothing"}\n`);
-  const archive = gzipSync(git("archive", "--format=tar", sourceCommit, "--", ...files), { level: 9 });
+  // git archive uses current time when given a tree-ish (<commit>:starter) instead of a commit; pin committer time.
+  const archiveArgs = subtree
+    ? ["archive", "--format=tar", `--mtime=${git("show", "-s", "--format=%ct", sourceCommit).toString().trim()}`, tree]
+    : ["archive", "--format=tar", sourceCommit];
+  const archive = gzipSync(git(...archiveArgs, "--", ...files), { level: 9 });
   // `git archive` skips a file that .gitattributes marks export-ignore, and does not say so.
   const packed = new Set(readArchive(archive).map((entry) => entry.path));
   const skipped = files.filter((file) => !packed.has(file));
