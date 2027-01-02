@@ -113,8 +113,8 @@ test("end-to-end scaffold verifies the embedded starter, zero patches, .env, ins
     assert.equal(pkg.name, "smoke-store");
     assert.equal(pkg.scripts?.dev, "astro dev");
     assert.equal(pkg.scripts?.deploy, "node scripts/deploy.mjs");
-    for (const dep of ["@dinkuskit/commerce", "@dinkuskit/payments", "@dinkuskit/email", "@dinkuskit/courier", "@dinkuskit/host"]) {
-      assert.ok(pkg.dependencies?.[dep], `scaffolded package.json must pin ${dep}`);
+    for (const dep of ["@dinkuskit/commerce", "@dinkuskit/payments", "@dinkuskit/email", "@dinkuskit/courier", "@dinkuskit/host", "@dinkuskit/inventory"]) {
+      assert.match(pkg.dependencies?.[dep] ?? "", /^\^?\d+\.\d+\.\d+/, `scaffolded package.json must pin published ${dep}`);
     }
 
     assert.match(res.stderr, /^Note: --payments is deprecated[^\n]*$/m);
