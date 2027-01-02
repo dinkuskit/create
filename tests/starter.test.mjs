@@ -73,6 +73,36 @@ test("the embedded starter passes a named { email, name } sender for Cloudflare 
   });
 });
 
+test("the embedded starter has zero github: pins and ships Store Worker InventoryPool + admin wiring", () => {
+  const { manifest, archive } = readStarter();
+  const entries = openStarter({ manifest, archive });
+  const files = new Map(entries.filter((entry) => !entry.directory).map((entry) => [entry.path, entry.data.toString("utf8")]));
+
+  const pkg = JSON.parse(files.get("package.json"));
+  for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+    for (const [name, spec] of Object.entries(pkg[section] ?? {})) {
+      assert.doesNotMatch(spec, /(?:^github:|github\.com)/i, `${section}.${name} must come from npm, not GitHub (${spec})`);
+    }
+  }
+  for (const dep of ["@dinkuskit/commerce", "@dinkuskit/courier", "@dinkuskit/email", "@dinkuskit/host", "@dinkuskit/inventory", "@dinkuskit/payments"]) {
+    assert.match(pkg.dependencies?.[dep] ?? "", /^\^?\d+\.\d+\.\d+/, `${dep} must be pinned to a published npm release`);
+  }
+  assert.doesNotMatch(files.get("pnpm-lock.yaml"), /codeload\.github\.com/, "pnpm-lock.yaml must have zero GitHub tarball pins");
+
+  assert.match(files.get("src/worker.ts") ?? "", /export\s*\{[^}]*\bInventoryPool\b/, "src/worker.ts must export InventoryPool");
+  assert.match(files.get("wrangler.jsonc") ?? "", /"INVENTORY_POOL"/, "wrangler.jsonc must bind INVENTORY_POOL");
+  assert.match(files.get("wrangler.jsonc") ?? "", /"new_sqlite_classes":\s*\[\s*"InventoryPool"\s*\]/, "wrangler.jsonc must declare InventoryPool SQLite DO migration");
+  for (const required of [
+    "src/features/store-host/inventory.ts",
+    "src/admin/inventory/page.astro",
+    "src/admin/inventory/InventoryWorkbench.tsx",
+    "src/admin/inventory/api.ts",
+    "src/admin/inventory/auth.ts",
+  ]) {
+    assert.ok(files.has(required), `embedded starter must include ${required}`);
+  }
+});
+
 test("an archive that holds a link or a device, or that could write outside the store, is refused before anything is written", async (t) => {
   const root = tempDir(t);
   const outside = path.join(root, "outside.txt");

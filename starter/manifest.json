@@ -1,10 +1,10 @@
 {
   "sourceRepository": "dinkuskit/template-store",
-  "sourceCommit": "ccb559794ee26e27ace5305448d137ba9c789599",
+  "sourceCommit": "f64c14896a9eb8c97383f918381cd124d0fbc79a",
   "starterVersion": "0.1.0",
-  "sha256": "6b022e484ac53dde0c9b45eed73684ba4659dc457ce7e949067a3d1af928bf04",
-  "fileCount": 200,
-  "unpackedBytes": 2017262,
+  "sha256": "306650a9827a903abf51199f9185a12eec7b9b8501359806e53364be70598fa9",
+  "fileCount": 210,
+  "unpackedBytes": 2112059,
   "expectedPnpm": "11.9.0",
   "emdashVersion": "1.8.0"
 }

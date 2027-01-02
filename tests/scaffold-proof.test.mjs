@@ -206,14 +206,13 @@ test("the store installs into a fresh pnpm store without git", {
   const others = scaffold.own.filter((event) => !/^(corepack )?pnpm (--version|install --frozen-lockfile)$/.test(event));
   assert.deepEqual(others, [], "the CLI itself only starts pnpm");
 
-  // `pnpm install` does reach GitHub, for two of the starter's own dependencies: @dinkuskit/inventory, which is not on
-  // npm, and the prebuilt binary better-sqlite3 downloads. Anything beyond those fails here.
+  // Every starter dependency comes from npm; `pnpm install` should only ever contact GitHub via `prebuild-install`
+  // when a native dependency (like better-sqlite3) fetches a prebuilt binary. Anything beyond that fails here.
   const lockfile = fs.readFileSync(path.join(store, "pnpm-lock.yaml"), "utf8");
   const pinned = new Set([...lockfile.matchAll(/codeload\.github\.com\/([^/]+\/[^/]+)\//g)].map(([, repo]) => repo));
-  assert.deepEqual([...pinned].filter((repo) => repo !== "dinkuskit/inventory"), []);
+  assert.deepEqual([...pinned], []);
   const github = scaffold.connections.filter(({ host }) => /(^|\.)github(usercontent)?\.com$/.test(host));
-  const unexpected = github.filter(({ by, host }) =>
-    !by.includes("/prebuild-install/") && !(host === "codeload.github.com" && /\/pnpm(\.[cm]?js)?$/.test(by)));
+  const unexpected = github.filter(({ by }) => !by.includes("/prebuild-install/"));
   assert.deepEqual(unexpected, []);
   t.diagnostic(`pnpm install connected to GitHub: ${github.map(({ host }) => host).join(", ") || "never"}`);
 });
